@@ -8,7 +8,7 @@ gates текущего выпуска. Не публикуйте credentials, to
 
 ## Локальный кандидат
 
-- [ ] Точный release commit записан после commit; `git status --short` проверен.
+- [x] Release commit `da3cedb` записан; перед отправкой проверены staged diff и `git diff --check`, после отправки сверяется чистое состояние рабочей ветки.
 - [x] Полный backend с одноразовым PostgreSQL 15.19: `864 passed`, `0 skipped`, `0 failed`; 581 deprecation warning, 313.78s. Counts и команды записаны в `Plan.md`.
 - [x] Все Node-проверки: `135 passed`, `0 skipped`.
 - [x] Все Chrome/Playwright-проверки: `35 passed`, `0 skipped`; используется контролируемый API.
