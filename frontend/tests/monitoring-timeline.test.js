@@ -329,6 +329,23 @@ test('legacy calendar bounds do not control workday duration', () => {
   assert.match(root.querySelector('.ts-timeline__duration-label').textContent, /8 ч/);
 });
 
+test('long workday duration is rendered as whole hours and minutes', () => {
+  const { document } = new JSDOM('<main></main>').window;
+  const root = document.createElement('div');
+  const longDay = day({
+    timeline_started_at: '2026-03-28T09:00:00Z',
+    timeline_ended_at: '2026-03-29T10:43:42Z',
+  });
+
+  const view = Timeline.render(root, longDay, { timezone: 'UTC' });
+
+  assert.equal(
+    root.querySelector('.ts-timeline__duration-label').textContent,
+    '25 ч 43 мин',
+  );
+  view.destroy();
+});
+
 test('modal renders totals and seven rows, updates in place, and preserves zoom', () => {
   const dom = new JSDOM('<button id="opener">Открыть</button><main id="host"></main>');
   const { document } = dom.window;

@@ -1,4 +1,4 @@
-define(['jquery', './settings/settings.js?v=3.0.27', './timesheet/controller.js?v=3.0.27', './overlay.js?v=3.0.27', './activity-tracker.js?v=3.0.27', './monitoring/timeline.js?v=3.0.27', './monitoring/activity-modal.js?v=3.0.27', './monitoring/dashboard.js?v=3.0.27', './reports/controller.js?v=3.0.27'], function($, SettingsController, TimesheetController, Overlay, ActivityTracker, Timeline, ActivityModal, MonitoringDashboard, ReportsController) {
+define(['jquery', './settings/settings.js?v=3.0.29', './timesheet/controller.js?v=3.0.29', './overlay.js?v=3.0.29', './activity-tracker.js?v=3.0.29', './monitoring/timeline.js?v=3.0.29', './monitoring/activity-modal.js?v=3.0.29', './monitoring/dashboard.js?v=3.0.29', './reports/controller.js?v=3.0.29'], function($, SettingsController, TimesheetController, Overlay, ActivityTracker, Timeline, ActivityModal, MonitoringDashboard, ReportsController) {
     if (ActivityModal && typeof ActivityModal.setTimeline === 'function') ActivityModal.setTimeline(Timeline);
     if (MonitoringDashboard && typeof MonitoringDashboard.setActivityModal === 'function') MonitoringDashboard.setActivityModal(ActivityModal);
 

@@ -1,6 +1,6 @@
 """Strict, account-scoped seven-local-date activity detail contract."""
 
-from datetime import datetime, time
+from datetime import date, datetime, time
 from uuid import UUID
 
 from sqlalchemy import event
@@ -169,16 +169,46 @@ def test_activity_day_keeps_positive_overnight_timeline(scoped_client, db, monke
     group.timezone = "UTC"
     group.work_start_time = time(22)
     group.work_end_time = time(6)
-    db.add(
-        WorkSession(
-            id=705,
-            amocrm_user_id=102,
-            amocrm_account_id=10,
-            user_name="Employee",
-            start_time=datetime(2026, 10, 24, 22),
-            end_time=datetime(2026, 10, 25, 7),
-            current_status=WorkStatus.FINISHED,
-        )
+    db.add_all(
+        [
+            WorkSession(
+                id=705,
+                amocrm_user_id=102,
+                amocrm_account_id=10,
+                user_name="Employee",
+                start_time=datetime(2026, 10, 25, 1),
+                end_time=datetime(2026, 10, 25, 9),
+                business_date=date(2026, 10, 24),
+                current_status=WorkStatus.FINISHED,
+            ),
+            ActivityInterval(
+                id=108,
+                account_id=10,
+                user_id=2,
+                work_session_id=705,
+                started_at=datetime(2026, 10, 25, 8),
+                ended_at=datetime(2026, 10, 25, 8),
+                kind="confirmed",
+                source="crm_event",
+                duration_source="point",
+                event_type="lead_status_changed",
+                object_type="lead",
+                object_id=1008,
+            ),
+            CrmEvent(
+                account_id=10,
+                external_id="overnight-1008",
+                author_amocrm_user_id=102,
+                user_id=2,
+                event_type="lead_status_changed",
+                object_type="lead",
+                object_id=1008,
+                occurred_at=datetime(2026, 10, 25, 8),
+                card_url="https://tenant.amocrm.ru/api/v4/leads/1008",
+                payload={"private": "must-not-leak"},
+                is_complete=1,
+            ),
+        ]
     )
     db.commit()
 
@@ -188,10 +218,14 @@ def test_activity_day_keeps_positive_overnight_timeline(scoped_client, db, monke
 
     assert response.status_code == 200, response.text
     day = response.json()["days"][0]
-    assert day["timeline_started_at"] == "2026-10-24T22:00:00Z"
-    assert day["timeline_ended_at"] == "2026-10-25T07:00:00Z"
+    assert day["timeline_started_at"] == "2026-10-25T01:00:00Z"
+    assert day["timeline_ended_at"] == "2026-10-25T09:00:00Z"
     assert day["started_at"] == "2026-10-24T00:00:00Z"
     assert day["ended_at"] == "2026-10-25T00:00:00Z"
+    assert len(day["intervals"]) == 1
+    assert day["intervals"][0]["id"] == 108
+    assert day["intervals"][0]["started_at"] == "2026-10-25T08:00:00Z"
+    assert day["intervals"][0]["card_url"].endswith("/api/v4/leads/1008")
 
 
 def test_dst_overnight_window_clips_splits_and_resolves_safe_evidence(

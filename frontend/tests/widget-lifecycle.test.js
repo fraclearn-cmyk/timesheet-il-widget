@@ -83,8 +83,8 @@ function boot(options = {}) {
   };
   window.eval(widgetSource);
   assert.deepEqual(moduleIds, [
-    'jquery', './settings/settings.js?v=3.0.27', './timesheet/controller.js?v=3.0.27', './overlay.js?v=3.0.27', './activity-tracker.js?v=3.0.27',
-    './monitoring/timeline.js?v=3.0.27', './monitoring/activity-modal.js?v=3.0.27', './monitoring/dashboard.js?v=3.0.27', './reports/controller.js?v=3.0.27',
+    'jquery', './settings/settings.js?v=3.0.29', './timesheet/controller.js?v=3.0.29', './overlay.js?v=3.0.29', './activity-tracker.js?v=3.0.29',
+    './monitoring/timeline.js?v=3.0.29', './monitoring/activity-modal.js?v=3.0.29', './monitoring/dashboard.js?v=3.0.29', './reports/controller.js?v=3.0.29',
   ]);
   const requests = [];
   const widget = new Widget();

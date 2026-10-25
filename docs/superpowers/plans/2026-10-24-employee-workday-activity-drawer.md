@@ -235,7 +235,7 @@ Commit: `feat: open employee activity in workday drawer`
 
 ---
 
-### Task 5: Release 3.0.28 and live role verification
+### Task 5: Release 3.0.29 and live role verification
 
 **Files:**
 - Modify: `widget/manifest.json`
@@ -248,15 +248,15 @@ Commit: `feat: open employee activity in workday drawer`
 
 **Interfaces:**
 - Consumes: completed Tasks 1–4.
-- Produces: validated `widget.zip` version `3.0.28` and live evidence for administrator, manager and employee behavior.
+- Produces: validated `widget.zip` version `3.0.29` and live evidence for administrator, manager and employee behavior.
 
-- [ ] **Step 1: Write failing package/version tests**
+- [x] **Step 1: Write failing package/version tests**
 
-Change expected version and all eight AMD runtime URLs from `3.0.27` to `3.0.28`, then run package and lifecycle tests to confirm RED before production version files change.
+Change expected version and all eight AMD runtime URLs from `3.0.27` to `3.0.29`, then run package and lifecycle tests to confirm RED before production version files change.
 
-- [ ] **Step 2: Update release version and confirm package GREEN**
+- [x] **Step 2: Update release version and confirm package GREEN**
 
-Update manifest, AMD URLs and validator constant to `3.0.28`.
+Update manifest, AMD URLs and validator constant to `3.0.29`.
 
 Run:
 
@@ -265,7 +265,7 @@ Run:
 
 Expected: all pass with one consistent version.
 
-- [ ] **Step 3: Run the complete release gate**
+- [x] **Step 3: Run the complete release gate**
 
 Run from `backend`: `..\.venv312\Scripts\python.exe -m pytest -q --tb=short` and `..\.venv312\Scripts\python.exe -m alembic heads`.
 
@@ -279,11 +279,11 @@ Run from the repository root:
 
 Record exact totals, file count, archive size and SHA-256 in `Plan.md` and `docs/release-checklist.md`.
 
-- [ ] **Step 4: Review the complete diff**
+- [x] **Step 4: Review the complete diff**
 
 Review access isolation, session batching, timezone/overnight calculations, stale selection handling, accessibility and package contents. Fix every Critical/Important finding through a new RED→GREEN cycle.
 
-- [ ] **Step 5: Upload and verify in Edge**
+- [x] **Step 5: Upload and verify in Edge**
 
 Upload `widget.zip` to the private amoCRM integration. Verify:
 
@@ -293,8 +293,8 @@ Upload `widget.zip` to the private amoCRM integration. Verify:
 - historical test activity and explanations remain visible;
 - local and public `/health/ready` return `200`.
 
-- [ ] **Step 6: Finish documentation and push**
+- [x] **Step 6: Finish documentation and push**
 
 Mark every completed task in this plan and `Plan.md`, list all created/modified files and user-checkable steps, commit release evidence, and push `main` to GitHub.
 
-Commit: `release: publish widget 3.0.28`
+Commit: `release: publish widget 3.0.29`

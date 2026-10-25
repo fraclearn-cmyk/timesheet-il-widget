@@ -1,6 +1,6 @@
 """Phase-6 team monitor visibility, aggregates and capacity contract."""
 
-from datetime import datetime, time
+from datetime import date, datetime, time
 
 from sqlalchemy import event
 
@@ -75,7 +75,9 @@ def test_role_visibility_filters_and_stable_errors(scoped_client, db, monkeypatc
     employee = scoped_client("employee").get("/api/v1/team/status")
     assert [row["id"] for row in employee.json()["employees"]] == [2]
     assert employee.json()["employees"][0]["activity_detail_allowed"] is False
-    assert employee.json()["employees"][0]["timeline_started_at"] == "2026-09-28T06:00:00Z"
+    assert (
+        employee.json()["employees"][0]["timeline_started_at"] == "2026-09-28T06:00:00Z"
+    )
 
     admin = scoped_client("admin").get("/api/v1/team/status")
     assert {row["id"] for row in admin.json()["employees"]} == {1, 2, 3, 5, 7}
@@ -103,6 +105,108 @@ def test_team_report_bounds_use_group_business_date(scoped_client, db, monkeypat
     payload = response.json()
     assert payload["report_period"]["max_date"] == "2026-10-24"
     assert payload["groups"][0]["report_max_date"] == "2026-10-24"
+
+
+def test_status_uses_overnight_business_date_range_after_midnight(
+    scoped_client, db, monkeypatch
+):
+    now = datetime(2026, 10, 25, 3)
+    monkeypatch.setattr("app.api.v1.team.utc_now", lambda: now)
+    monkeypatch.setattr("app.services.team_service.utc_now", lambda: now)
+    group = db.get(WidgetGroup, 10)
+    group.timezone = "UTC"
+    group.work_start_time = time(22)
+    group.work_end_time = time(6)
+    db.add_all(
+        [
+            WorkSession(
+                id=706,
+                amocrm_user_id=102,
+                amocrm_account_id=10,
+                user_name="Employee",
+                start_time=datetime(2026, 10, 24, 22),
+                business_date=date(2026, 10, 24),
+                current_status=WorkStatus.WORKING,
+            ),
+            ActivityInterval(
+                id=109,
+                account_id=10,
+                user_id=2,
+                work_session_id=706,
+                started_at=datetime(2026, 10, 25, 2),
+                ended_at=datetime(2026, 10, 25, 2),
+                kind="confirmed",
+                source="crm_event",
+                duration_source="point",
+                event_type="lead_status_changed",
+                object_type="lead",
+                object_id=1009,
+            ),
+        ]
+    )
+    db.commit()
+
+    response = scoped_client("admin").get("/api/v1/team/status?group_id=10")
+
+    assert response.status_code == 200, response.text
+    row = next(item for item in response.json()["employees"] if item["id"] == 2)
+    assert row["timeline_started_at"] == "2026-10-24T22:00:00Z"
+    assert row["timeline_ended_at"] == "2026-10-25T06:00:00Z"
+    assert row["activity_segments"] == [
+        {
+            "started_at": "2026-10-25T02:00:00Z",
+            "ended_at": "2026-10-25T02:00:00Z",
+            "is_point": True,
+        }
+    ]
+
+
+def test_status_keeps_open_overnight_overtime_on_persisted_business_date(
+    scoped_client, db, monkeypatch
+):
+    now = datetime(2026, 10, 25, 7)
+    monkeypatch.setattr("app.api.v1.team.utc_now", lambda: now)
+    monkeypatch.setattr("app.services.team_service.utc_now", lambda: now)
+    group = db.get(WidgetGroup, 10)
+    group.timezone = "UTC"
+    group.work_start_time = time(22)
+    group.work_end_time = time(6)
+    db.add_all(
+        [
+            WorkSession(
+                id=708,
+                amocrm_user_id=102,
+                amocrm_account_id=10,
+                user_name="Employee",
+                start_time=datetime(2026, 10, 24, 22),
+                end_time=datetime(2026, 10, 24, 23),
+                business_date=date(2026, 10, 24),
+                current_status=WorkStatus.FINISHED,
+            ),
+            WorkSession(
+                id=707,
+                amocrm_user_id=102,
+                amocrm_account_id=10,
+                user_name="Employee",
+                start_time=datetime(2026, 10, 24, 23, 30),
+                business_date=date(2026, 10, 24),
+                current_status=WorkStatus.WORKING,
+            ),
+        ]
+    )
+    db.commit()
+
+    response = scoped_client("admin").get("/api/v1/team/status?group_id=10")
+
+    assert response.status_code == 200, response.text
+    row = next(item for item in response.json()["employees"] if item["id"] == 2)
+    assert row["status"] == "working"
+    assert row["session_started_at"] == "2026-10-24T23:30:00Z"
+    assert row["workday_started_at"] == "2026-10-24T22:00:00Z"
+    assert row["workday_ended_at"] == "2026-10-25T06:00:00Z"
+    assert row["timeline_started_at"] == "2026-10-24T22:00:00Z"
+    assert row["timeline_ended_at"] == "2026-10-25T07:00:00Z"
+    assert row["work_seconds"] == 30_600
 
 
 def test_report_filter_choices_match_active_tracked_membership_and_viewer_scope(

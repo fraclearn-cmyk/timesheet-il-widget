@@ -164,7 +164,8 @@ test('sends search, status, and group filters to the server and supports manual 
 test('requests exactly seven local dates and refreshes an open modal in place', async () => {
   const fixture = boot();
   await fixture.dashboard.ready;
-  fixture.document.querySelector('[data-activity-user-id="2"]').click();
+  const originalRow = fixture.document.querySelector('[data-activity-user-id="2"]');
+  originalRow.click();
   await tick();
   const firstModal = fixture.document.querySelector('.ts-activity-modal');
   assert.deepEqual(fixture.calls.at(-1), { kind: 'activity', userId: 2, from: '2026-09-23', to: '2026-09-29', signal: fixture.calls.at(-1).signal });
@@ -172,6 +173,11 @@ test('requests exactly seven local dates and refreshes an open modal in place', 
   await tick();
   assert.equal(fixture.document.querySelector('.ts-activity-modal'), firstModal);
   assert.equal(fixture.calls.filter((call) => call.kind === 'activity').length, 2);
+  const currentRow = fixture.document.querySelector('[data-activity-user-id="2"]');
+  assert.notEqual(currentRow, originalRow);
+  assert.equal(originalRow.isConnected, false);
+  fixture.document.querySelector('.ts-activity-modal__close').click();
+  assert.equal(fixture.document.activeElement, currentRow);
   fixture.dashboard.destroy();
 });
 

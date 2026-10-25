@@ -21,13 +21,16 @@ def activity_timeline_bounds(
     sessions: Sequence[tuple[datetime, datetime | None]],
     now: datetime,
     minimum: timedelta = timedelta(hours=8),
+    sessions_scoped_to_workday: bool = False,
 ) -> tuple[datetime, datetime]:
     """Return a stable employee-day range for drawing activity.
 
-    Sessions intersecting the selected day define the natural bounds. An open
-    session ends at ``now``. With no sessions, the configured work schedule is
-    used. Every returned range is at least ``minimum`` long, while overtime is
-    never clipped.
+    Sessions intersecting the selected day define the natural bounds. Callers
+    that already selected sessions by persisted business date can set
+    ``sessions_scoped_to_workday`` so an overnight session starting after the
+    calendar boundary is retained. An open session ends at ``now``. With no
+    sessions, the configured work schedule is used. Every returned range is at
+    least ``minimum`` long, while overtime is never clipped.
     """
 
     normalized_day_start = _utc_naive(day_start)
@@ -49,7 +52,9 @@ def activity_timeline_bounds(
         end = normalized_now if ended_at is None else _utc_naive(ended_at)
         if end <= start:
             continue
-        if start < normalized_day_end and end > normalized_day_start:
+        if sessions_scoped_to_workday:
+            relevant.append((start, end))
+        elif start < normalized_day_end and end > normalized_day_start:
             relevant.append((max(start, normalized_day_start), end))
 
     if relevant:

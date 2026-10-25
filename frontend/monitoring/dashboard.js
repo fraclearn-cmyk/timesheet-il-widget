@@ -257,6 +257,11 @@
       return latestResponse && (latestResponse.employees || []).find((employee) => Number(employee.id) === Number(selectedUserId));
     }
 
+    function findSelectedTrigger() {
+      return Array.from(content.querySelectorAll('[data-activity-user-id]'))
+        .find((row) => Number(row.dataset.activityUserId) === Number(selectedUserId)) || null;
+    }
+
     function loadActivity(employee, trigger, initial) {
       if (!employee || destroyed) return Promise.resolve();
       if (detailAbort) detailAbort.abort();
@@ -264,7 +269,7 @@
       const version = ++detailVersion;
       const range = dateRange(employee);
       if (initial) modal.open({ state: 'loading', target: employee }, { trigger });
-      else modal.update({ state: 'loading', target: employee });
+      else modal.update({ state: 'loading', target: employee }, { trigger });
       return Promise.resolve(transport.activity(employee.id, range.from, range.to, detailAbort.signal)).then((payload) => {
         if (!destroyed && version === detailVersion && !detailAbort.signal.aborted && Number(selectedUserId) === Number(employee.id)) modal.update(payload);
       }).catch((error) => {
@@ -297,7 +302,7 @@
         message.textContent = '';
         lastSuccess.textContent = `Обновлено: ${now().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
         const selected = findSelected();
-        if (selected && modal.isOpen()) loadActivity(selected, null, false);
+        if (selected && modal.isOpen()) loadActivity(selected, findSelectedTrigger(), false);
         else if (modal.isOpen()) { selectedUserId = null; modal.close(); }
         armTimer(true);
         return response;

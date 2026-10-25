@@ -213,9 +213,11 @@
       closeButton.focus();
     }
 
-    function update(nextPayload) {
+    function update(nextPayload, updateOptions) {
       if (destroyed) return;
       payload = nextPayload;
+      const trigger = updateOptions && updateOptions.trigger;
+      if (trigger && typeof trigger.focus === 'function') previousFocus = trigger;
       if (opened) render();
     }
 

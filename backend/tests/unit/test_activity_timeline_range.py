@@ -114,3 +114,22 @@ def test_overnight_range_stays_positive_and_contains_session():
         datetime(2026, 10, 25, 7),
     )
     assert result[1] > result[0]
+
+
+def test_scoped_business_date_session_can_start_after_calendar_day():
+    result = activity_timeline_bounds(
+        day_start=DAY_START,
+        day_end=DAY_END,
+        scheduled_start=datetime(2026, 10, 24, 22),
+        scheduled_end=datetime(2026, 10, 25, 6),
+        sessions=[
+            (datetime(2026, 10, 25, 1), datetime(2026, 10, 25, 9)),
+        ],
+        now=datetime(2026, 10, 25, 10),
+        sessions_scoped_to_workday=True,
+    )
+
+    assert result == (
+        datetime(2026, 10, 25, 1),
+        datetime(2026, 10, 25, 9),
+    )

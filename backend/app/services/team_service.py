@@ -1,4 +1,4 @@
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from sqlalchemy import and_, or_
 from datetime import date, datetime, timedelta, timezone
 from typing import List, Dict, Any, Optional
@@ -189,22 +189,86 @@ class TeamService:
             .filter(
                 WorkSession.amocrm_account_id == context.account_id,
                 WorkSession.amocrm_user_id == target.amocrm_user_id,
-                WorkSession.start_time < utc_end,
                 or_(
-                    WorkSession.end_time.is_(None),
-                    WorkSession.end_time > utc_start,
+                    and_(
+                        WorkSession.business_date.is_not(None),
+                        WorkSession.business_date >= from_date,
+                        WorkSession.business_date <= to_date,
+                    ),
+                    and_(
+                        WorkSession.business_date.is_(None),
+                        WorkSession.start_time < utc_end,
+                        or_(
+                            WorkSession.end_time.is_(None),
+                            WorkSession.end_time > utc_start,
+                        ),
+                    ),
                 ),
             )
             .order_by(WorkSession.start_time, WorkSession.id)
             .all()
         )
+        day_contexts = []
+        for offset in range(day_count):
+            local_day = from_date + timedelta(days=offset)
+            day_start, day_end = local_period_utc_bounds(local_day, zone_name)
+            if group is None:
+                shift_start, shift_end = day_start, day_end
+            else:
+                shift_start, shift_end = local_shift_utc_bounds(
+                    local_day,
+                    zone_name,
+                    group.work_start_time,
+                    group.work_end_time,
+                )
+            day_session_models = [
+                session
+                for session in sessions
+                if (
+                    session.business_date == local_day
+                    if session.business_date is not None
+                    else session.start_time < day_end
+                    and (session.end_time is None or session.end_time > day_start)
+                )
+            ]
+            timeline_start, timeline_end = activity_timeline_bounds(
+                day_start=day_start,
+                day_end=day_end,
+                scheduled_start=shift_start,
+                scheduled_end=shift_end,
+                sessions=[
+                    (session.start_time, session.end_time)
+                    for session in day_session_models
+                ],
+                now=now,
+                sessions_scoped_to_workday=True,
+            )
+            persisted_workday = any(
+                session.business_date is not None for session in day_session_models
+            )
+            day_contexts.append(
+                (
+                    local_day,
+                    day_start,
+                    day_end,
+                    shift_start,
+                    shift_end,
+                    timeline_start,
+                    timeline_end,
+                    timeline_start if persisted_workday else day_start,
+                    timeline_end if persisted_workday else day_end,
+                    {session.id for session in day_session_models},
+                )
+            )
+        activity_start = min(item[7] for item in day_contexts)
+        activity_end = max(item[8] for item in day_contexts)
         intervals = (
             self.db.query(ActivityInterval)
             .filter(
                 ActivityInterval.account_id == context.account_id,
                 ActivityInterval.user_id == target.id,
-                ActivityInterval.started_at < utc_end,
-                ActivityInterval.ended_at >= utc_start,
+                ActivityInterval.started_at < activity_end,
+                ActivityInterval.ended_at >= activity_start,
             )
             .order_by(
                 ActivityInterval.started_at,
@@ -218,7 +282,7 @@ class TeamService:
         intervals = [
             item
             for item in intervals
-            if item.started_at == item.ended_at or item.ended_at > utc_start
+            if item.started_at == item.ended_at or item.ended_at > activity_start
         ]
 
         crm_rows = []
@@ -238,8 +302,8 @@ class TeamService:
                         CrmEvent.account_id == context.account_id,
                         CrmEvent.user_id == target.id,
                         CrmEvent.is_complete == 1,
-                        CrmEvent.occurred_at >= utc_start,
-                        CrmEvent.occurred_at < utc_end,
+                        CrmEvent.occurred_at >= activity_start,
+                        CrmEvent.occurred_at < activity_end,
                     )
                     .all()
                 )
@@ -258,8 +322,8 @@ class TeamService:
                         CallEvent.account_id == context.account_id,
                         CallEvent.user_id == target.id,
                         CallEvent.is_complete == 1,
-                        CallEvent.occurred_at >= utc_start,
-                        CallEvent.occurred_at < utc_end,
+                        CallEvent.occurred_at >= activity_start,
+                        CallEvent.occurred_at < activity_end,
                     )
                     .all()
                 )
@@ -300,45 +364,36 @@ class TeamService:
         total_confirmed_ranges: list[tuple[datetime, datetime]] = []
         total_unconfirmed_ranges: list[tuple[datetime, datetime]] = []
         confirmed_ids: set[int] = set()
-        for offset in range(day_count):
-            local_day = from_date + timedelta(days=offset)
-            day_start, day_end = local_period_utc_bounds(local_day, zone_name)
-            if group is None:
-                shift_start, shift_end = day_start, day_end
-            else:
-                shift_start, shift_end = local_shift_utc_bounds(
-                    local_day,
-                    zone_name,
-                    group.work_start_time,
-                    group.work_end_time,
-                )
-            day_sessions = [
-                (session.start_time, session.end_time)
-                for session in sessions
-                if session.start_time < day_end
-                and (session.end_time is None or session.end_time > day_start)
-            ]
-            timeline_start, timeline_end = activity_timeline_bounds(
-                day_start=day_start,
-                day_end=day_end,
-                scheduled_start=shift_start,
-                scheduled_end=shift_end,
-                sessions=day_sessions,
-                now=now,
-            )
+        for (
+            local_day,
+            day_start,
+            day_end,
+            shift_start,
+            shift_end,
+            timeline_start,
+            timeline_end,
+            clip_start,
+            clip_end,
+            day_session_ids,
+        ) in day_contexts:
             dto_intervals: list[ActivityWindowInterval] = []
             confirmed_ranges: list[tuple[datetime, datetime]] = []
             unconfirmed_ranges: list[tuple[datetime, datetime]] = []
             day_confirmed_ids: set[int] = set()
             for interval in intervals:
+                if (
+                    interval.work_session_id is not None
+                    and interval.work_session_id not in day_session_ids
+                ):
+                    continue
                 is_point = interval.started_at == interval.ended_at
                 if is_point:
-                    if not day_start <= interval.started_at < day_end:
+                    if not clip_start <= interval.started_at < clip_end:
                         continue
                     segment_start = segment_end = interval.started_at
                 else:
-                    segment_start = max(interval.started_at, day_start, utc_start)
-                    segment_end = min(interval.ended_at, day_end, utc_end)
+                    segment_start = max(interval.started_at, clip_start)
+                    segment_end = min(interval.ended_at, clip_end)
                     if segment_end <= segment_start:
                         continue
                 if interval.kind == "confirmed":
@@ -503,6 +558,19 @@ class TeamService:
             user_id: self._workday(group, now)
             for user_id, (_user, _membership, group) in visible.items()
         }
+        business_days = {
+            user_id: (
+                business_date(
+                    now,
+                    group.timezone,
+                    group.work_start_time,
+                    group.work_end_time,
+                )
+                if group is not None
+                else now.date()
+            )
+            for user_id, (_user, _membership, group) in visible.items()
+        }
         calendar_days = {}
         for user_id, (_user, _membership, group) in visible.items():
             timezone_name = group.timezone if group else "UTC"
@@ -515,17 +583,43 @@ class TeamService:
         min_start = min((value[0] for value in calendar_days.values()), default=now)
         max_end = max((value[1] for value in calendar_days.values()), default=now)
         external_ids = {row[0].amocrm_user_id for row in visible.values()}
+        selected_business_days = set(business_days.values())
         sessions = []
         if external_ids:
+            open_session = aliased(WorkSession)
+            active_workday_exists = (
+                self.db.query(open_session.id)
+                .filter(
+                    open_session.amocrm_account_id == WorkSession.amocrm_account_id,
+                    open_session.amocrm_user_id == WorkSession.amocrm_user_id,
+                    open_session.business_date == WorkSession.business_date,
+                    open_session.end_time.is_(None),
+                    open_session.current_status != WorkStatus.FINISHED,
+                )
+                .exists()
+            )
             sessions = (
                 self.db.query(WorkSession)
                 .filter(
                     WorkSession.amocrm_account_id == context.account_id,
                     WorkSession.amocrm_user_id.in_(external_ids),
-                    WorkSession.start_time < max_end,
                     or_(
-                        WorkSession.end_time.is_(None),
-                        WorkSession.end_time > min_start,
+                        and_(
+                            WorkSession.business_date.is_not(None),
+                            WorkSession.business_date.in_(selected_business_days),
+                        ),
+                        and_(
+                            WorkSession.business_date.is_not(None),
+                            active_workday_exists,
+                        ),
+                        and_(
+                            WorkSession.business_date.is_(None),
+                            WorkSession.start_time < max_end,
+                            or_(
+                                WorkSession.end_time.is_(None),
+                                WorkSession.end_time > min_start,
+                            ),
+                        ),
                     ),
                 )
                 .all()
@@ -534,8 +628,93 @@ class TeamService:
         for session in sessions:
             sessions_by_external.setdefault(session.amocrm_user_id, []).append(session)
 
+        # An unfinished persisted session remains the active workday even after
+        # its configured shift end. This keeps overtime on the same scale until
+        # the employee actually finishes the day.
+        for user_id, (user, _membership, group) in visible.items():
+            open_persisted = [
+                item
+                for item in sessions_by_external.get(user.amocrm_user_id, [])
+                if item.business_date is not None
+                and item.end_time is None
+                and item.current_status != WorkStatus.FINISHED
+            ]
+            if not open_persisted:
+                continue
+            active = max(open_persisted, key=lambda item: (item.start_time, item.id))
+            business_days[user_id] = active.business_date
+            if group is not None:
+                shift_start, shift_end = local_shift_utc_bounds(
+                    active.business_date,
+                    group.timezone,
+                    group.work_start_time,
+                    group.work_end_time,
+                )
+                workdays[user_id] = (group.timezone, shift_start, shift_end)
+
+        selected_sessions_by_user: dict[int, list[WorkSession]] = {}
+        timeline_bounds_by_user: dict[int, tuple[datetime, datetime]] = {}
+        activity_bounds_by_user: dict[int, tuple[datetime, datetime]] = {}
+        for user_id, (user, _membership, _group) in visible.items():
+            timezone_name, workday_start, workday_end = workdays[user_id]
+            day_start, day_end = calendar_days[user_id]
+            user_sessions = [
+                item
+                for item in sessions_by_external.get(user.amocrm_user_id, [])
+                if (
+                    item.business_date == business_days[user_id]
+                    if item.business_date is not None
+                    else item.start_time < day_end
+                    and (item.end_time is None or item.end_time > day_start)
+                )
+            ]
+            user_sessions.sort(
+                key=lambda item: (item.start_time, item.id), reverse=True
+            )
+            persisted_workday = any(
+                item.business_date is not None for item in user_sessions
+            )
+            scoped_sessions = [
+                (
+                    (
+                        item.start_time
+                        if item.business_date is not None
+                        else max(item.start_time, day_start)
+                    ),
+                    item.end_time,
+                )
+                for item in user_sessions
+            ]
+            timeline_start, timeline_end = activity_timeline_bounds(
+                day_start=day_start,
+                day_end=day_end,
+                scheduled_start=workday_start,
+                scheduled_end=workday_end,
+                sessions=scoped_sessions,
+                now=now,
+                sessions_scoped_to_workday=True,
+            )
+            selected_sessions_by_user[user_id] = user_sessions
+            timeline_bounds_by_user[user_id] = (timeline_start, timeline_end)
+            activity_bounds_by_user[user_id] = (
+                (timeline_start, timeline_end)
+                if persisted_workday
+                else (day_start, day_end)
+            )
+
+        activity_min_start = min(
+            (value[0] for value in activity_bounds_by_user.values()), default=now
+        )
+        activity_max_end = max(
+            (value[1] for value in activity_bounds_by_user.values()), default=now
+        )
+
         transitions_by_session: dict[int, list[StatusTransition]] = {}
-        session_ids = [session.id for session in sessions]
+        session_ids = [
+            session.id
+            for user_sessions in selected_sessions_by_user.values()
+            for session in user_sessions
+        ]
         if session_ids:
             transition_rows = (
                 self.db.query(StatusTransition)
@@ -560,8 +739,8 @@ class TeamService:
                     ActivityInterval.account_id == context.account_id,
                     ActivityInterval.user_id.in_(visible),
                     ActivityInterval.kind == "confirmed",
-                    ActivityInterval.started_at < max_end,
-                    ActivityInterval.ended_at >= min_start,
+                    ActivityInterval.started_at < activity_max_end,
+                    ActivityInterval.ended_at >= activity_min_start,
                 )
                 .all()
             )
@@ -576,15 +755,9 @@ class TeamService:
         for user_id, (user, membership, group) in visible.items():
             timezone_name, workday_start, workday_end = workdays[user_id]
             day_start, day_end = calendar_days[user_id]
-            user_sessions = [
-                item
-                for item in sessions_by_external.get(user.amocrm_user_id, [])
-                if item.start_time < day_end
-                and (item.end_time is None or item.end_time > day_start)
-            ]
-            user_sessions.sort(
-                key=lambda item: (item.start_time, item.id), reverse=True
-            )
+            user_sessions = selected_sessions_by_user[user_id]
+            timeline_start, timeline_end = timeline_bounds_by_user[user_id]
+            activity_start, activity_end = activity_bounds_by_user[user_id]
             current = user_sessions[0] if user_sessions else None
             current_transitions = (
                 transitions_by_session.get(current.id, []) if current else []
@@ -621,8 +794,8 @@ class TeamService:
                 session_work, session_break = self._session_seconds(
                     session,
                     transitions_by_session.get(session.id, []),
-                    day_start=day_start,
-                    day_end=day_end,
+                    day_start=activity_start,
+                    day_end=activity_end,
                     now=now,
                 )
                 work_seconds += session_work
@@ -636,13 +809,14 @@ class TeamService:
                 key=lambda item: (item.started_at, item.ended_at, item.id),
             )
             for interval in user_intervals:
-                start = max(interval.started_at, day_start)
-                end = min(interval.ended_at, day_end)
+                start = max(interval.started_at, activity_start)
+                end = min(interval.ended_at, activity_end)
                 is_point = interval.started_at == interval.ended_at
                 overlaps = (
-                    day_start <= interval.started_at < day_end
+                    activity_start <= interval.started_at < activity_end
                     if is_point
-                    else interval.started_at < day_end and interval.ended_at > day_start
+                    else interval.started_at < activity_end
+                    and interval.ended_at > activity_start
                 )
                 if overlaps:
                     confirmed_events += 1
@@ -675,17 +849,6 @@ class TeamService:
                 and membership is not None
                 and bool(membership.track_time)
                 and group is not None
-            )
-            timeline_start, timeline_end = activity_timeline_bounds(
-                day_start=day_start,
-                day_end=day_end,
-                scheduled_start=workday_start,
-                scheduled_end=workday_end,
-                sessions=[
-                    (session.start_time, session.end_time)
-                    for session in user_sessions
-                ],
-                now=now,
             )
             employees.append(
                 TeamMemberSummary(
@@ -756,9 +919,7 @@ class TeamService:
         }
         report_period = None
         if is_admin or is_manager:
-            period_groups = (
-                [groups_by_id[group_id]] if group_id is not None else groups
-            )
+            period_groups = [groups_by_id[group_id]] if group_id is not None else groups
             period = resolve_report_access_period(
                 self.db, context, group_id, now=now, groups=period_groups
             )

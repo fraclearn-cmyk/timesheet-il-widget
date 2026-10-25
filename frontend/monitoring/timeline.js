@@ -114,6 +114,15 @@
     return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : String(value || '');
   }
 
+  function formatDurationMinutes(value) {
+    const total = Math.max(0, Math.floor(Number(value) || 0));
+    const hours = Math.floor(total / 60);
+    const minutes = total % 60;
+    if (hours && minutes) return `${hours} ч ${minutes} мин`;
+    if (hours) return `${hours} ч`;
+    return `${minutes} мин`;
+  }
+
   function sourceLabel(item) {
     if (item.kind !== 'confirmed') return item.message || 'Нет подтверждённой активности';
     if (item.source === 'call') {
@@ -170,7 +179,12 @@
     const heading = document.createElement('div');
     heading.className = 'ts-timeline__heading';
     appendText(document, heading, 'ts-timeline__day-label', formatDate(layout.date));
-    appendText(document, heading, 'ts-timeline__duration-label', `${layout.durationMinutes / 60} ч`);
+    appendText(
+      document,
+      heading,
+      'ts-timeline__duration-label',
+      formatDurationMinutes(layout.durationMinutes),
+    );
     root.appendChild(heading);
 
     const viewport = document.createElement('div');
