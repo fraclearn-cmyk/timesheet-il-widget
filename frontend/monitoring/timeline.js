@@ -9,7 +9,6 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const ALLOWED_ZOMS = new Set([1, 2, 4]);
   const MINUTE_MS = 60000;
   const CONTROLLER_KEY = typeof Symbol === 'function' ? Symbol('timesheetTimelineController') : '__timesheetTimelineController';
 
@@ -64,18 +63,16 @@
     };
   }
 
-  function layoutDay(day, zoom) {
-    const scale = zoom === undefined ? 1 : Number(zoom);
-    if (!ALLOWED_ZOMS.has(scale)) throw new RangeError('zoom must be 1, 2, or 4');
+  function layoutDay(day) {
     const normalized = day && Array.isArray(day.items) && Number.isFinite(day.startMs) ? day : normalizeDay(day);
+    const durationMs = normalized.endMs - normalized.startMs;
     return {
       ...normalized,
-      zoom: scale,
-      width: normalized.durationMinutes * scale,
+      width: 100,
       items: normalized.items.map((item) => ({
         ...item,
-        left: ((item.startMs - normalized.startMs) / MINUTE_MS) * scale,
-        width: item.isPoint ? 6 : ((item.endMs - item.startMs) / MINUTE_MS) * scale,
+        left: ((item.startMs - normalized.startMs) / durationMs) * 100,
+        width: item.isPoint ? 0 : ((item.endMs - item.startMs) / durationMs) * 100,
       })),
     };
   }
@@ -151,7 +148,13 @@
       const left = item.left;
       const right = item.left + item.width;
       const existing = result[result.length - 1];
-      if (existing && left < existing.renderRight && right > existing.left) {
+      const overlaps = existing && (
+        (item.isPoint && existing.isPoint && item.startMs === existing.startMs)
+        || (item.isPoint && item.startMs >= existing.startMs && item.startMs <= existing.endMs)
+        || (existing.isPoint && existing.startMs >= item.startMs && existing.startMs <= item.endMs)
+        || (!item.isPoint && !existing.isPoint && item.startMs < existing.endMs && item.endMs > existing.startMs)
+      );
+      if (overlaps) {
         existing.members.push(item);
         existing.renderRight = Math.max(existing.renderRight, right);
         existing.width = existing.renderRight - existing.left;
@@ -172,7 +175,7 @@
     if (typeof root[CONTROLLER_KEY] === 'function') root[CONTROLLER_KEY]();
     const settings = options || {};
     const document = root.ownerDocument;
-    const layout = layoutDay(day, settings.zoom || 1);
+    const layout = layoutDay(day);
     root.replaceChildren();
     root.classList.add('ts-timeline');
 
@@ -191,12 +194,12 @@
     viewport.className = 'ts-timeline__viewport';
     const hourScale = document.createElement('div');
     hourScale.className = 'ts-timeline__hours';
-    hourScale.style.width = `${layout.width}px`;
+    hourScale.style.width = '100%';
     for (const ratio of [0, 0.25, 0.5, 0.75, 1]) {
       const minute = layout.durationMinutes * ratio;
       const label = document.createElement('span');
       label.className = 'ts-timeline__hour-label';
-      label.style.left = `${minute * layout.zoom}px`;
+      label.style.left = `${ratio * 100}%`;
       label.textContent = formatClock(layout.startMs + (minute * MINUTE_MS), settings.timezone);
       if (ratio === 0) label.classList.add('ts-timeline__hour-label--first');
       if (ratio === 1) label.classList.add('ts-timeline__hour-label--last');
@@ -205,9 +208,8 @@
     viewport.appendChild(hourScale);
     const track = document.createElement('div');
     track.className = 'ts-timeline__track';
-    track.style.width = `${layout.width}px`;
+    track.style.width = '100%';
     track.style.height = '34px';
-    track.style.setProperty('--ts-hour-width', `${60 * layout.zoom}px`);
     viewport.appendChild(track);
     root.appendChild(viewport);
 
@@ -328,8 +330,8 @@
         element.classList.add(`ts-timeline__item--${item.kind === 'confirmed' ? 'confirmed' : item.kind === 'mixed' ? 'mixed' : 'unconfirmed'}`);
         if (item.members.length > 1) element.classList.add('ts-timeline__item--cluster');
       }
-      element.style.left = `${item.left}px`;
-      element.style.width = `${item.width}px`;
+      element.style.left = `${item.left}%`;
+      element.style.width = item.isPoint ? '6px' : `${item.width}%`;
       element.style.top = '5px';
       element.setAttribute('aria-expanded', 'false');
       const itemLabel = item.members.length > 1 ? `${item.members.length} события` : sourceLabel(item);

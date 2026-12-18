@@ -6,6 +6,7 @@ const { JSDOM } = require('jsdom');
 
 const Timeline = require('../monitoring/timeline');
 const ActivityModal = require('../monitoring/activity-modal');
+const monitoringStyles = readFileSync(resolve(__dirname, '../monitoring/styles.css'), 'utf8');
 
 function interval(overrides = {}) {
   return {
@@ -113,7 +114,7 @@ test('render keeps one horizontal band and groups every visually overlapping ite
       interval({ id: 3, started_at: '2026-03-29T05:00:00Z', ended_at: '2026-03-29T05:00:00Z', duration_source: 'point', description: 'Создана сделка' }),
       interval({ id: 4, started_at: '2026-03-29T05:00:00Z', ended_at: '2026-03-29T05:00:00Z', duration_source: 'point', kind: 'unconfirmed', description: 'Добавлена задача' }),
     ],
-  }), { zoom: 1, timezone: 'Europe/Berlin' });
+  }), { timezone: 'Europe/Berlin' });
 
   const track = root.querySelector('.ts-timeline__track');
   const items = Array.from(track.querySelectorAll('.ts-timeline__item'));
@@ -149,7 +150,7 @@ test('render adds five evenly spaced labels for the authoritative work range', (
     timeline_started_at: '2026-03-28T09:00:00Z',
     timeline_ended_at: '2026-03-28T17:00:00Z',
     intervals: [],
-  }), { zoom: 1, timezone: 'UTC' });
+  }), { timezone: 'UTC' });
 
   const labels = Array.from(root.querySelectorAll('.ts-timeline__hour-label'), (node) => node.textContent);
   assert.deepEqual(labels, ['09:00', '11:00', '13:00', '15:00', '17:00']);
@@ -173,7 +174,7 @@ test('tooltip floats outside the timeline and chooses above or below without mov
     return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
   };
 
-  Timeline.render(root, day(), { zoom: 1, timezone: 'UTC' });
+  Timeline.render(root, day(), { timezone: 'UTC' });
   const marker = root.querySelector('.ts-timeline__item');
   const childCount = root.children.length;
   marker.click();
@@ -192,15 +193,16 @@ test('tooltip floats outside the timeline and chooses above or below without mov
   dom.window.close();
 });
 
-test('layoutDay supports only zoom 1, 2, 4 without changing data durations', () => {
-  const one = Timeline.layoutDay(day(), 1);
-  const four = Timeline.layoutDay(day(), 4);
-  assert.equal(one.width, 8 * 60);
-  assert.equal(four.width, one.width * 4);
-  assert.equal(one.items[0].width, 60);
-  assert.equal(four.items[0].width, 240);
-  assert.equal(one.items[0].durationSeconds, four.items[0].durationSeconds);
-  assert.throws(() => Timeline.layoutDay(day(), 3), /zoom/i);
+test('layoutDay maps eight-hour and overtime ranges to fixed-width percentages', () => {
+  const eightHours = Timeline.layoutDay(day());
+  assert.equal(eightHours.durationMinutes, 8 * 60);
+  assert.equal(eightHours.items[0].left, 12.5);
+  assert.equal(eightHours.items[0].width, 12.5);
+
+  const overtime = Timeline.layoutDay(day({ timeline_ended_at: '2026-03-29T12:00:00Z' }));
+  assert.equal(overtime.durationMinutes, 12 * 60);
+  assert.ok(Math.abs(overtime.items[0].left - (100 / 12)) < 0.000001);
+  assert.ok(Math.abs(overtime.items[0].width - (100 / 12)) < 0.000001);
 });
 
 test('render reserves green for confirmed spans and uses accessible point markers', () => {
@@ -212,14 +214,16 @@ test('render reserves green for confirmed spans and uses accessible point marker
       interval({ id: 2, started_at: '2026-03-29T03:00:00Z', ended_at: '2026-03-29T03:00:00Z', duration_seconds: 0, duration_source: 'point' }),
       interval({ id: 3, started_at: '2026-03-29T05:00:00Z', ended_at: '2026-03-29T06:00:00Z', kind: 'unconfirmed', source: 'unconfirmed_input', message: 'Нет подтверждённой активности' }),
     ],
-  }), { zoom: 1, timezone: 'Europe/Berlin' });
+  }), { timezone: 'Europe/Berlin' });
 
   assert.equal(root.querySelectorAll('.ts-timeline__item--confirmed').length, 1);
   assert.equal(root.querySelectorAll('.ts-timeline__item--point').length, 1);
   assert.equal(root.querySelectorAll('.ts-timeline__item--unconfirmed').length, 1);
   assert.equal(root.querySelector('.ts-timeline__item--point').style.width, '6px');
   assert.equal(root.querySelector('.ts-timeline__item--point').getAttribute('role'), 'button');
-  assert.equal(root.querySelector('.ts-timeline__track').style.width, '480px');
+  assert.equal(root.querySelector('.ts-timeline__track').style.width, '100%');
+  assert.match(monitoringStyles, /\.ts-timeline__viewport\s*\{[^}]*overflow-x:\s*hidden/s);
+  assert.match(monitoringStyles, /\.ts-timeline__track\s*\{[^}]*background-color:\s*#f2f4f7/s);
   assert.equal(result.destroy instanceof Function, true);
   result.destroy();
 });
@@ -230,7 +234,7 @@ test('tooltip renders hostile CRM text as text and allows only safe card links',
   Timeline.render(root, day({ intervals: [interval({
     description: '<img src=x onerror="globalThis.pwned=1">',
     event_type: '<script>bad()</script>',
-  })] }), { zoom: 1, timezone: 'Europe/Berlin' });
+  })] }), { timezone: 'Europe/Berlin' });
   root.querySelector('.ts-timeline__item').click();
   const tooltip = root.ownerDocument.querySelector('.ts-timeline__tooltip');
   assert.match(tooltip.textContent, /<img src=x/);
@@ -241,7 +245,7 @@ test('tooltip renders hostile CRM text as text and allows only safe card links',
   assert.equal(link.rel, 'noopener noreferrer');
 
   const unsafe = day({ intervals: [interval({ card_url: 'javascript:alert(1)' })] });
-  Timeline.render(root, unsafe, { zoom: 1 });
+  Timeline.render(root, unsafe);
   root.querySelector('.ts-timeline__item').click();
   assert.equal(root.ownerDocument.querySelector('.ts-timeline__tooltip a'), null);
 });
@@ -259,7 +263,7 @@ test('tooltip opens on hover and keyboard focus and includes every safe activity
     duration_source: 'observed',
     call_direction: 'incoming',
     call_duration_seconds: 125,
-  })] }), { zoom: 1, timezone: 'Europe/Berlin' });
+  })] }), { timezone: 'Europe/Berlin' });
   const marker = root.querySelector('.ts-timeline__item');
 
   marker.dispatchEvent(new dom.window.MouseEvent('mouseenter'));
@@ -295,7 +299,7 @@ test('tooltip opens on hover and keyboard focus and includes every safe activity
 test('click pin composes with hover without stale aria-expanded state', () => {
   const dom = new JSDOM('<main id="root"></main>');
   const root = dom.window.document.querySelector('#root');
-  Timeline.render(root, day(), { zoom: 1 });
+  Timeline.render(root, day());
   const marker = root.querySelector('.ts-timeline__item');
   marker.click();
   assert.equal(marker.getAttribute('aria-expanded'), 'true');
@@ -314,7 +318,7 @@ test('call without a direction uses a neutral label', () => {
     source: 'call',
     call_direction: null,
     description: null,
-  })] }), { zoom: 1 });
+  })] }));
   const marker = root.querySelector('.ts-timeline__item');
   assert.match(marker.getAttribute('aria-label'), /^Звонок,/);
   marker.focus();
@@ -324,7 +328,7 @@ test('call without a direction uses a neutral label', () => {
 test('legacy calendar bounds do not control workday duration', () => {
   const dom = new JSDOM('<main id="root"></main>');
   const root = dom.window.document.querySelector('#root');
-  Timeline.render(root, day(), { zoom: 1, timezone: 'Europe/Berlin' });
+  Timeline.render(root, day(), { timezone: 'Europe/Berlin' });
   assert.equal(root.querySelector('.ts-timeline__day-label').textContent, '29.03.2026');
   assert.match(root.querySelector('.ts-timeline__duration-label').textContent, /8 ч/);
 });
@@ -346,7 +350,7 @@ test('long workday duration is rendered as whole hours and minutes', () => {
   view.destroy();
 });
 
-test('modal renders totals and seven rows, updates in place, and preserves zoom', () => {
+test('modal renders totals and seven fixed-width rows without zoom controls', () => {
   const dom = new JSDOM('<button id="opener">Открыть</button><main id="host"></main>');
   const { document } = dom.window;
   const opener = document.querySelector('#opener');
@@ -363,10 +367,11 @@ test('modal renders totals and seven rows, updates in place, and preserves zoom'
   modal.open(payload({ days: sevenDays }), { trigger: opener });
   assert.equal(document.querySelectorAll('.ts-activity-modal__day').length, 7);
   assert.match(document.querySelector('.ts-activity-modal__totals').textContent, /1 ч/);
-  document.querySelector('[data-zoom="4"]').click();
+  assert.equal(document.querySelectorAll('[data-zoom]').length, 0);
+  assert.doesNotMatch(document.querySelector('.ts-activity-modal__panel').textContent, /Масштаб/);
   modal.update(payload({ target: { id: 2, amocrm_user_id: 102, name: 'Анна Обновлённая', avatar_url: null }, days: sevenDays }));
   assert.equal(document.querySelector('.ts-activity-modal__title').textContent, 'Анна Обновлённая');
-  assert.equal(document.querySelector('[data-zoom="4"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(document.querySelectorAll('[data-zoom]').length, 0);
   assert.equal(document.body.classList.contains('ts-modal-open'), true);
   modal.destroy();
 });
@@ -450,21 +455,12 @@ test('modal has safe loading, error and empty states without HTML interpretation
   modal.destroy();
 });
 
-test('modal destroy explicitly removes every zoom click handler', () => {
+test('modal never creates obsolete zoom controls', () => {
   const dom = new JSDOM('<main id="host"></main>');
-  const { document, EventTarget } = dom.window;
-  const removed = [];
-  const originalRemove = EventTarget.prototype.removeEventListener;
-  EventTarget.prototype.removeEventListener = function (type, listener, options) {
-    removed.push({ target: this, type, listener });
-    return originalRemove.call(this, type, listener, options);
-  };
+  const { document } = dom.window;
   const modal = ActivityModal.create({ document, mount: document.querySelector('#host') });
   modal.open(payload());
-  const zoomButtons = Array.from(document.querySelectorAll('[data-zoom]'));
+  assert.equal(document.querySelectorAll('[data-zoom]').length, 0);
+  assert.equal(document.querySelector('.ts-activity-modal__controls'), null);
   modal.destroy();
-  for (const button of zoomButtons) {
-    assert.equal(removed.some((entry) => entry.target === button && entry.type === 'click' && typeof entry.listener === 'function'), true);
-  }
-  EventTarget.prototype.removeEventListener = originalRemove;
 });

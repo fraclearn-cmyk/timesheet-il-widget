@@ -14,7 +14,7 @@ async function loadMonitoring(page) {
   for (const source of sources) await page.addScriptTag({ content: source });
 }
 
-test('admin dashboard renders seven-day activity, safe tooltip, gaps, zoom, fullscreen and Escape', async ({ page }) => {
+test('admin dashboard renders seven-day fixed-width activity, safe tooltip, gaps, fullscreen and Escape', async ({ page }) => {
   await page.setViewportSize({ width: 1800, height: 900 });
   await loadMonitoring(page);
   await page.evaluate(() => {
@@ -84,10 +84,12 @@ test('admin dashboard renders seven-day activity, safe tooltip, gaps, zoom, full
   await expect(page.locator('.ts-timeline__tooltip')).toHaveCSS('position', 'fixed');
   expect((await page.locator('.ts-timeline__tooltip').boundingBox()).width).toBe(520);
   expect(await page.locator('.ts-timeline__tooltip').getAttribute('data-placement')).toMatch(/^(top|bottom)$/);
-  const widthBefore = await page.locator('.ts-timeline__track').first().evaluate((node) => parseFloat(node.style.width));
-  await page.locator('[data-zoom="4"]').click();
-  const widthAfter = await page.locator('.ts-timeline__track').first().evaluate((node) => parseFloat(node.style.width));
-  expect(widthAfter).toBe(widthBefore * 4);
+  await expect(page.locator('[data-zoom]')).toHaveCount(0);
+  const fixedWidth = await page.locator('.ts-timeline__viewport').first().evaluate((node) => ({
+    client: node.clientWidth,
+    scroll: node.scrollWidth,
+  }));
+  expect(fixedWidth.scroll).toBe(fixedWidth.client);
   await page.locator('.ts-activity-modal__fullscreen').click();
   await expect(page.locator('.ts-activity-modal__fullscreen')).toHaveAttribute('aria-pressed', 'true');
   await segment.hover();
@@ -124,7 +126,7 @@ test('activity tooltip stays inside a narrow viewport', async ({ page }) => {
         description: 'Узкий экран',
       }],
     };
-    TimesheetTimeline.render(root, day, { zoom: 1, timezone: 'Europe/Moscow' });
+    TimesheetTimeline.render(root, day, { timezone: 'Europe/Moscow' });
   });
   await page.locator('.ts-timeline__item').hover();
   const bounds = await page.locator('.ts-timeline__tooltip').boundingBox();
@@ -184,7 +186,7 @@ test('filters and manual refresh stay inside the injected authorized transport',
   await expect.poll(() => page.evaluate(() => window.calls.at(-1))).toEqual({ search: 'Анна', status: 'working', group_id: 10 });
 });
 
-test('browser polling preserves selected employee and zoom, then applies bounded failure backoff', async ({ page }) => {
+test('browser polling preserves selected employee drawer, then applies bounded failure backoff', async ({ page }) => {
   await loadMonitoring(page);
   await page.evaluate(() => {
     window.pollJobs = [];
@@ -227,13 +229,13 @@ test('browser polling preserves selected employee and zoom, then applies bounded
   });
   await expect(page.locator('.ts-monitoring__name')).toHaveText('Анна 1');
   await page.locator('[data-activity-user-id="2"]').click();
-  await page.locator('[data-zoom="4"]').click();
+  await expect(page.locator('[data-zoom]')).toHaveCount(0);
   expect(await page.evaluate(() => window.pollJobs.filter((job) => !job.cancelled).at(-1).delay)).toBe(30000);
 
   await page.evaluate(() => window.pollJobs.filter((job) => !job.cancelled).at(-1).run());
   await expect(page.locator('.ts-monitoring__name')).toHaveText('Анна 2');
   await expect(page.locator('.ts-activity-modal__title')).toHaveText('Анна 2');
-  await expect(page.locator('[data-zoom="4"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-zoom]')).toHaveCount(0);
 
   await page.evaluate(() => { window.failStatus = true; window.pollJobs.filter((job) => !job.cancelled).at(-1).run(); });
   await expect(page.locator('.ts-monitoring__message')).toContainText('Не удалось обновить');
@@ -241,5 +243,5 @@ test('browser polling preserves selected employee and zoom, then applies bounded
   await page.evaluate(() => window.pollJobs.filter((job) => !job.cancelled).at(-1).run());
   await expect.poll(() => page.evaluate(() => window.pollJobs.filter((job) => !job.cancelled).at(-1).delay)).toBe(60000);
   await expect(page.locator('.ts-activity-modal__title')).toHaveText('Анна 2');
-  await expect(page.locator('[data-zoom="4"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-zoom]')).toHaveCount(0);
 });

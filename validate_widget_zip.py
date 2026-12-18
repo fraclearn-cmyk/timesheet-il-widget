@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 
-RELEASE_VERSION = "3.0.29"
+RELEASE_VERSION = "3.0.30"
 RUNTIME_FILES = frozenset(
     {
         "manifest.json",

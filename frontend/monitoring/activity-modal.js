@@ -42,22 +42,6 @@
     header.append(title, closeButton);
     panel.appendChild(header);
 
-    const controls = document.createElement('div');
-    controls.className = 'ts-activity-modal__controls';
-    const zoomLabel = document.createElement('span');
-    zoomLabel.textContent = 'Масштаб:';
-    controls.appendChild(zoomLabel);
-    const zoomButtons = [1, 2, 4].map((value) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.zoom = String(value);
-      button.textContent = `${value}×`;
-      button.setAttribute('aria-label', `Масштаб ${value}`);
-      controls.appendChild(button);
-      return button;
-    });
-    panel.appendChild(controls);
-
     const totals = document.createElement('div');
     totals.className = 'ts-activity-modal__totals';
     panel.appendChild(totals);
@@ -83,7 +67,6 @@
     let opened = false;
     let destroyed = false;
     let payload = null;
-    let zoom = 1;
     let previousFocus = null;
     let previousOverflow = '';
     let fullscreen = false;
@@ -108,7 +91,6 @@
       clearTimelines();
       const target = payload && payload.target;
       title.textContent = target && target.name ? String(target.name) : 'Активность сотрудника';
-      for (const button of zoomButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.zoom) === zoom));
       totals.textContent = '';
       state.textContent = '';
       state.hidden = true;
@@ -140,7 +122,7 @@
         const row = document.createElement('section');
         row.className = 'ts-activity-modal__day';
         content.appendChild(row);
-        timelines.push(Timeline.render(row, item, { zoom, timezone: payload.timezone }));
+        timelines.push(Timeline.render(row, item, { timezone: payload.timezone }));
       }
     }
 
@@ -250,7 +232,6 @@
       closeButton.removeEventListener('click', close);
       overlay.removeEventListener('click', onOverlayClick);
       fullscreenButton.removeEventListener('click', toggleFullscreen);
-      for (const button of zoomButtons) button.removeEventListener('click', onZoomClick);
       document.removeEventListener('fullscreenchange', onFullscreenChange);
       overlay.remove();
       destroyed = true;
@@ -263,12 +244,6 @@
     overlay.addEventListener('click', onOverlayClick);
     fullscreenButton.addEventListener('click', toggleFullscreen);
     document.addEventListener('fullscreenchange', onFullscreenChange);
-    function onZoomClick(event) {
-      zoom = Number(event.currentTarget.dataset.zoom);
-      if (opened) render();
-    }
-    for (const button of zoomButtons) button.addEventListener('click', onZoomClick);
-
     return { open, update, close, destroy, isOpen: () => opened };
   }
 

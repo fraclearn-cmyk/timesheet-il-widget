@@ -1,8 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { resolve } = require('node:path');
 const { JSDOM } = require('jsdom');
 
 const Dashboard = require('../monitoring/dashboard');
+const monitoringStyles = readFileSync(resolve(__dirname, '../monitoring/styles.css'), 'utf8');
 
 function response(overrides = {}) {
   return {
@@ -107,6 +110,8 @@ test('renders a workday-relative inline activity scale', async () => {
   assert.equal(segments[0].style.width, '6.25%');
   assert.equal(segments[1].style.left, '50%');
   assert.equal(segments[1].classList.contains('ts-monitoring__activity-segment--point'), true);
+  assert.match(monitoringStyles, /\.ts-monitoring__activity-track\s*\{[^}]*background:\s*#f2f4f7/s);
+  assert.match(monitoringStyles, /\.ts-monitoring__activity-segment\s*\{[^}]*background:\s*#32c766/s);
   fixture.dashboard.destroy();
 });
 

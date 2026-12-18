@@ -58,7 +58,7 @@
 .ts-monitoring__metrics,
 .ts-monitoring__shift { color: #667085; font-size: 12px; }
 .ts-monitoring__inline-activity { display: block; min-width: 0; padding: 4px 0 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
-.ts-monitoring__employee[role="button"]:hover .ts-monitoring__activity-track { border-color: #84adff; background: #eef4ff; }
+.ts-monitoring__employee[role="button"]:hover .ts-monitoring__activity-track { border-color: #84adff; }
 .ts-monitoring__activity-track { position: relative; display: block; height: 14px; overflow: hidden; border: 1px solid #d0d5dd; border-radius: 7px; background: #f2f4f7; }
 .ts-monitoring__activity-track::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(to right, transparent 0, transparent calc(25% - 1px), rgba(152, 162, 179, .35) 25%); pointer-events: none; }
 .ts-monitoring__activity-segment { position: absolute; top: 1px; bottom: 1px; z-index: 1; min-width: 2px; border-radius: 2px; background: #32c766; }
@@ -97,7 +97,6 @@
 }
 
 .ts-activity-modal__header,
-.ts-activity-modal__controls,
 .ts-activity-modal__footer {
   display: flex;
   align-items: center;
@@ -108,7 +107,6 @@
 .ts-activity-modal__header { justify-content: space-between; border-bottom: 1px solid #e5e7eb; }
 .ts-activity-modal__title { margin: 0; font-size: 20px; }
 .ts-activity-modal__close { border: 0; background: transparent; font-size: 28px; cursor: pointer; }
-.ts-activity-modal__controls button[aria-pressed="true"] { background: #2563eb; color: #fff; }
 .ts-activity-modal__totals,
 .ts-activity-modal__state { padding: 8px 18px 16px; }
 .ts-activity-modal__content { padding: 0 18px 12px; }
@@ -117,16 +115,19 @@
 
 .ts-timeline__heading { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 13px; }
 .ts-timeline__duration-label { color: #667085; }
-.ts-timeline__viewport { overflow-x: auto; border: 1px solid #e5e7eb; border-radius: 6px; background: #fafafa; }
+.ts-timeline__viewport { overflow-x: hidden; border: 1px solid #e5e7eb; border-radius: 6px; background: #fafafa; }
 .ts-timeline__hours { position: relative; min-width: 100%; height: 20px; border-bottom: 1px solid #eef0f3; color: #667085; font-size: 10px; line-height: 18px; }
 .ts-timeline__hour-label { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .ts-timeline__hour-label--first { transform: none; }
 .ts-timeline__hour-label--last { transform: translateX(-100%); }
 .ts-timeline__track {
   position: relative;
+  width: 100%;
   min-width: 100%;
+  overflow: hidden;
+  background-color: #f2f4f7;
   background-image: linear-gradient(to right, #eef0f3 1px, transparent 1px);
-  background-size: var(--ts-hour-width, 60px) 100%;
+  background-size: 25% 100%;
 }
 
 .ts-timeline__item {
