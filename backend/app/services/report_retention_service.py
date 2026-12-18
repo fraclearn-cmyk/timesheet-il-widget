@@ -41,7 +41,8 @@ class ReportRetentionService:
                 WorkSession.end_time.isnot(None),
                 or_(
                     WorkSession.business_date < cutoff_date,
-                    WorkSession.business_date.is_(None) & (WorkSession.end_time < cutoff_at),
+                    WorkSession.business_date.is_(None)
+                    & (WorkSession.end_time < cutoff_at),
                 ),
             ),
             WorkSession,
@@ -62,7 +63,12 @@ class ReportRetentionService:
         self.db.query(ActivitySession).filter(
             ActivitySession.work_session_id.in_(ids)
         ).delete(synchronize_session=False)
-        for model in (StatusTransition, ActivityInterval, LatenessIncident, WorkComment):
+        for model in (
+            StatusTransition,
+            ActivityInterval,
+            LatenessIncident,
+            WorkComment,
+        ):
             self.db.query(model).filter(model.work_session_id.in_(ids)).delete(
                 synchronize_session=False
             )
@@ -71,7 +77,9 @@ class ReportRetentionService:
         )
         return len(ids)
 
-    def _delete_batch(self, model, timestamp, cutoff_at, batch_size: int, *extra) -> int:
+    def _delete_batch(
+        self, model, timestamp, cutoff_at, batch_size: int, *extra
+    ) -> int:
         query = self.db.query(model.id).filter(timestamp < cutoff_at, *extra)
         ids = self._ids(query, model, batch_size)
         if ids:
@@ -133,4 +141,3 @@ class ReportRetentionService:
                 model, timestamp, cutoff_at, remaining, *extra
             )
         return deleted_total
-

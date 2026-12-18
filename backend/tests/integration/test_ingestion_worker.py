@@ -198,8 +198,12 @@ async def test_annual_report_cleanup_is_bounded_and_runs_at_most_daily():
     clock, service, presence = FakeClock(), FakeService(), FakePresence()
     retention = FakeRetention([1000, 7, 0])
     worker = IngestionWorker(
-        service, presence, retention=retention, clock=clock,
-        interval_seconds=60, cleanup_max_batches_per_scan=2,
+        service,
+        presence,
+        retention=retention,
+        clock=clock,
+        interval_seconds=60,
+        cleanup_max_batches_per_scan=2,
     )
     await worker.run_once()
     assert retention.calls == [(clock.now, 1000), (clock.now, 1000)]

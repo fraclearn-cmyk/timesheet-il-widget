@@ -202,9 +202,7 @@ class TimesheetReportService:
         user_id: int | None = None,
         now: datetime | None = None,
     ) -> list[DetailedReportRow]:
-        validate_report_period(
-            date_from, date_to, enforce_three_month_limit=False
-        )
+        validate_report_period(date_from, date_to, enforce_three_month_limit=False)
         visible, groups = self._visible_members(context, group_id, user_id)
         require_report_period(
             self.db,
@@ -375,9 +373,7 @@ class TimesheetReportService:
         page: int = 1,
         now: datetime | None = None,
     ) -> DetailedReportResponse:
-        validate_report_period(
-            date_from, date_to, enforce_three_month_limit=False
-        )
+        validate_report_period(date_from, date_to, enforce_three_month_limit=False)
         if page < 1:
             raise ValueError("page must be positive")
         account = context.account_id

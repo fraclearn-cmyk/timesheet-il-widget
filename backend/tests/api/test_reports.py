@@ -103,7 +103,9 @@ def assert_problem(response, status, code):
     assert response.json()["error"]["message"]
 
 
-def test_manager_period_is_enforced_for_preview_and_excel(scoped_client, db, monkeypatch):
+def test_manager_period_is_enforced_for_preview_and_excel(
+    scoped_client, db, monkeypatch
+):
     monkeypatch.setattr(
         "app.core.report_access_period.utc_now", lambda: datetime(2026, 10, 24, 12)
     )
@@ -163,7 +165,9 @@ def test_report_period_uses_selected_group_business_date(
     assert response.status_code == 200, response.text
 
 
-def test_manager_all_groups_uses_shortest_assigned_period(scoped_client, db, monkeypatch):
+def test_manager_all_groups_uses_shortest_assigned_period(
+    scoped_client, db, monkeypatch
+):
     monkeypatch.setattr(
         "app.core.report_access_period.utc_now", lambda: datetime(2026, 10, 24, 12)
     )
@@ -207,9 +211,7 @@ def test_supplied_group_period_keeps_manager_verification_fail_closed(db):
     with pytest.raises(PermissionError):
         resolve_report_access_period(
             db,
-            RequestContext(
-                account_id=10, user=manager, privileges_verified=False
-            ),
+            RequestContext(account_id=10, user=manager, privileges_verified=False),
             groups=[group],
             today=date(2026, 10, 24),
         )
@@ -219,9 +221,7 @@ def test_supplied_group_period_keeps_manager_verification_fail_closed(db):
 
     with pytest.raises(APIProblem) as denied:
         TimesheetReportService(db).list_rows(
-            RequestContext(
-                account_id=10, user=manager, privileges_verified=False
-            ),
+            RequestContext(account_id=10, user=manager, privileges_verified=False),
             date(2026, 10, 24),
             date(2026, 10, 24),
         )

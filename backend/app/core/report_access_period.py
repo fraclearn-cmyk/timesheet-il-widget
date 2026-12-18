@@ -93,16 +93,17 @@ def resolve_report_access_period(
                     group.work_start_time,
                     group.work_end_time,
                 ),
-                REPORT_RETENTION_DAYS
-                if policy.is_admin()
-                else group.report_history_days,
+                (
+                    REPORT_RETENTION_DAYS
+                    if policy.is_admin()
+                    else group.report_history_days
+                ),
             )
             for group in resolved_groups
         ]
         max_date = max(day for day, _history_days in group_bounds)
         min_date = max(
-            day - timedelta(days=history_days - 1)
-            for day, history_days in group_bounds
+            day - timedelta(days=history_days - 1) for day, history_days in group_bounds
         )
     else:
         max_date = (now or utc_now()).date()

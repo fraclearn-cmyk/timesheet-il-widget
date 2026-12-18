@@ -33,7 +33,11 @@ class DatabaseIngestionRuntime:
     """Open one database session per scan, account poll, or cleanup batch."""
 
     def __init__(
-        self, *, session_factory, ingestion_factory, presence_factory,
+        self,
+        *,
+        session_factory,
+        ingestion_factory,
+        presence_factory,
         retention_factory=None,
     ):
         self._session_factory = session_factory
