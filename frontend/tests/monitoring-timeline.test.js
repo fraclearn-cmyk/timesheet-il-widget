@@ -464,3 +464,66 @@ test('modal never creates obsolete zoom controls', () => {
   assert.equal(document.querySelector('.ts-activity-modal__controls'), null);
   modal.destroy();
 });
+
+test('nearby point markers group by visible width and stay inside the right edge', () => {
+  const dom = new JSDOM('<div id="root"></div>');
+  const root = dom.window.document.getElementById('root');
+  let width = 480;
+  let resize;
+  let disconnected = false;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { resize = callback; }
+    observe() {}
+    disconnect() { disconnected = true; }
+  };
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
+    return { width, height: 34, left: 0, right: width, top: 0, bottom: 34 };
+  };
+  const point = (id, time) => interval({ id, started_at: time, ended_at: time, duration_source: 'point', duration_seconds: 0, description: `Событие ${id}` });
+  const controller = Timeline.render(root, day({ intervals: [
+    point(1, '2026-03-29T01:00:00Z'),
+    point(2, '2026-03-29T01:00:01Z'),
+    point(3, '2026-03-29T07:59:59Z'),
+  ] }));
+  let items = root.querySelectorAll('.ts-timeline__item');
+  assert.equal(items.length, 2);
+  items[0].focus();
+  assert.match(dom.window.document.querySelector('.ts-timeline__tooltip').textContent, /Событие 1/);
+  assert.match(dom.window.document.querySelector('.ts-timeline__tooltip').textContent, /Событие 2/);
+  assert.ok(parseFloat(items[1].style.left) * width / 100 + 6 <= width + 0.001);
+  width = 240000;
+  resize();
+  items = root.querySelectorAll('.ts-timeline__item');
+  assert.equal(items.length, 3);
+  assert.equal(dom.window.document.activeElement, items[0]);
+  width = 320;
+  resize();
+  assert.equal(root.querySelectorAll('.ts-timeline__item').length, 2);
+  controller.destroy();
+  assert.equal(disconnected, true);
+  resize();
+  assert.equal(root.children.length, 0);
+  dom.window.close();
+});
+
+test('resizing another timeline never steals keyboard focus', () => {
+  const dom = new JSDOM('<div id="a"></div><div id="b"></div>');
+  const callbacks = [];
+  let width = 480;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { callbacks.push(callback); }
+    observe() {}
+    disconnect() {}
+  };
+  dom.window.HTMLElement.prototype.getBoundingClientRect = () => ({ width });
+  const a = Timeline.render(dom.window.document.getElementById('a'), day());
+  const b = Timeline.render(dom.window.document.getElementById('b'), day());
+  const anchor = dom.window.document.querySelector('#a .ts-timeline__item');
+  anchor.focus();
+  width = 320;
+  callbacks[1]();
+  assert.equal(dom.window.document.activeElement, anchor);
+  a.destroy();
+  b.destroy();
+  dom.window.close();
+});

@@ -142,18 +142,18 @@
     return ({ incoming: 'Входящий', outgoing: 'Исходящий' })[value] || String(value || 'Не указано');
   }
 
-  function groupRenderItems(items) {
+  function groupRenderItems(items, trackWidth) {
+    // Geometry is for display only; source timestamps remain unchanged.
+    const visible = items.map((item) => {
+      const width = Math.min(100, Math.max(item.width, (item.isPoint ? 6 : 1) / trackWidth * 100));
+      return { ...item, width, left: Math.max(0, Math.min(item.left, 100 - width)) };
+    }).sort((a, b) => a.left - b.left || a.startMs - b.startMs);
     const result = [];
-    for (const item of items) {
+    for (const item of visible) {
       const left = item.left;
       const right = item.left + item.width;
       const existing = result[result.length - 1];
-      const overlaps = existing && (
-        (item.isPoint && existing.isPoint && item.startMs === existing.startMs)
-        || (item.isPoint && item.startMs >= existing.startMs && item.startMs <= existing.endMs)
-        || (existing.isPoint && existing.startMs >= item.startMs && existing.startMs <= item.endMs)
-        || (!item.isPoint && !existing.isPoint && item.startMs < existing.endMs && item.endMs > existing.startMs)
-      );
+      const overlaps = existing && left < existing.renderRight && right > existing.left;
       if (overlaps) {
         existing.members.push(item);
         existing.renderRight = Math.max(existing.renderRight, right);
@@ -217,6 +217,9 @@
     let activeAnchor = null;
     let activeState = null;
     const listenerCleanup = [];
+    const itemCleanup = [];
+    let destroyed = false;
+    let renderedWidth = null;
     const view = document.defaultView;
     function hideTooltip() {
       if (activeAnchor) activeAnchor.setAttribute('aria-expanded', 'false');
@@ -310,7 +313,7 @@
       tooltip.style.visibility = '';
     }
 
-    function onViewportChange() { positionTooltip(); }
+    function onViewportChange() { renderItems(); positionTooltip(); }
     document.addEventListener('scroll', onViewportChange, true);
     if (view) view.addEventListener('resize', onViewportChange);
     listenerCleanup.push(() => {
@@ -318,57 +321,79 @@
       if (view) view.removeEventListener('resize', onViewportChange);
     });
 
-    for (const item of groupRenderItems(layout.items)) {
-      const element = document.createElement('button');
-      element.type = 'button';
-      element.setAttribute('role', 'button');
-      element.className = 'ts-timeline__item';
-      if (item.isPoint) {
-        element.classList.add('ts-timeline__item--point', `ts-timeline__item--${item.kind}-point`);
-        if (item.members.length > 1) element.classList.add('ts-timeline__item--cluster');
-      } else {
-        element.classList.add(`ts-timeline__item--${item.kind === 'confirmed' ? 'confirmed' : item.kind === 'mixed' ? 'mixed' : 'unconfirmed'}`);
-        if (item.members.length > 1) element.classList.add('ts-timeline__item--cluster');
-      }
-      element.style.left = `${item.left}%`;
-      element.style.width = item.isPoint ? '6px' : `${item.width}%`;
-      element.style.top = '5px';
-      element.setAttribute('aria-expanded', 'false');
-      const itemLabel = item.members.length > 1 ? `${item.members.length} события` : sourceLabel(item);
-      element.setAttribute('aria-label', `${itemLabel}, ${formatClock(item.startMs, settings.timezone)}`);
-      const interactionState = { hovered: false, focused: false, pinned: false };
-      function refreshTooltip() {
-        if (interactionState.hovered || interactionState.focused || interactionState.pinned) {
-          showTooltip(item, element, interactionState);
-        } else if (activeAnchor === element) {
-          hideTooltip();
+    function renderItems() {
+      if (destroyed) return;
+      const width = track.getBoundingClientRect().width || 480;
+      if (width === renderedWidth) return;
+      renderedWidth = width;
+      const focusedId = track.contains(document.activeElement)
+        ? document.activeElement.dataset.timelineMember : null;
+      hideTooltip();
+      for (const cleanup of itemCleanup.splice(0)) cleanup();
+      track.replaceChildren();
+      let focusTarget = null;
+      for (const item of groupRenderItems(layout.items, width)) {
+        const element = document.createElement('button');
+        element.type = 'button';
+        element.setAttribute('role', 'button');
+        element.className = 'ts-timeline__item';
+        if (item.isPoint) {
+          element.classList.add('ts-timeline__item--point', `ts-timeline__item--${item.kind}-point`);
+          if (item.members.length > 1) element.classList.add('ts-timeline__item--cluster');
+        } else {
+          element.classList.add(`ts-timeline__item--${item.kind === 'confirmed' ? 'confirmed' : item.kind === 'mixed' ? 'mixed' : 'unconfirmed'}`);
+          if (item.members.length > 1) element.classList.add('ts-timeline__item--cluster');
         }
+        element.style.left = `${item.left}%`;
+        element.style.width = item.isPoint && item.members.length === 1 ? `${Math.min(6, width)}px` : `${item.width}%`;
+        const memberKey = (member) => JSON.stringify([member.id, member.startMs, member.source]);
+        element.dataset.timelineMember = memberKey(item.members[0]);
+        if (focusedId && item.members.some((member) => memberKey(member) === focusedId)) focusTarget = element;
+        element.style.top = '5px';
+        element.setAttribute('aria-expanded', 'false');
+        const itemLabel = item.members.length > 1 ? `${item.members.length} события` : sourceLabel(item);
+        element.setAttribute('aria-label', `${itemLabel}, ${formatClock(item.startMs, settings.timezone)}`);
+        const interactionState = { hovered: false, focused: false, pinned: false };
+        function refreshTooltip() {
+          if (interactionState.hovered || interactionState.focused || interactionState.pinned) {
+            showTooltip(item, element, interactionState);
+          } else if (activeAnchor === element) {
+            hideTooltip();
+          }
+        }
+        function onMouseEnter() { interactionState.hovered = true; refreshTooltip(); }
+        function onMouseLeave() { interactionState.hovered = false; refreshTooltip(); }
+        function onFocus() { interactionState.focused = true; refreshTooltip(); }
+        function onBlur() { interactionState.focused = false; refreshTooltip(); }
+        function onClick() { interactionState.pinned = !interactionState.pinned; refreshTooltip(); }
+        element.addEventListener('mouseenter', onMouseEnter);
+        element.addEventListener('mouseleave', onMouseLeave);
+        element.addEventListener('focus', onFocus);
+        element.addEventListener('blur', onBlur);
+        element.addEventListener('click', onClick);
+        itemCleanup.push(() => {
+          element.removeEventListener('mouseenter', onMouseEnter);
+          element.removeEventListener('mouseleave', onMouseLeave);
+          element.removeEventListener('focus', onFocus);
+          element.removeEventListener('blur', onBlur);
+          element.removeEventListener('click', onClick);
+        });
+        track.appendChild(element);
       }
-      function onMouseEnter() { interactionState.hovered = true; refreshTooltip(); }
-      function onMouseLeave() { interactionState.hovered = false; refreshTooltip(); }
-      function onFocus() { interactionState.focused = true; refreshTooltip(); }
-      function onBlur() { interactionState.focused = false; refreshTooltip(); }
-      function onClick() { interactionState.pinned = !interactionState.pinned; refreshTooltip(); }
-      element.addEventListener('mouseenter', onMouseEnter);
-      element.addEventListener('mouseleave', onMouseLeave);
-      element.addEventListener('focus', onFocus);
-      element.addEventListener('blur', onBlur);
-      element.addEventListener('click', onClick);
-      listenerCleanup.push(() => {
-        element.removeEventListener('mouseenter', onMouseEnter);
-        element.removeEventListener('mouseleave', onMouseLeave);
-        element.removeEventListener('focus', onFocus);
-        element.removeEventListener('blur', onBlur);
-        element.removeEventListener('click', onClick);
-      });
-      track.appendChild(element);
+      if (focusTarget) focusTarget.focus({ preventScroll: true });
     }
 
-    let destroyed = false;
+    renderItems();
+    if (view && typeof view.ResizeObserver === 'function') {
+      const observer = new view.ResizeObserver(renderItems);
+      observer.observe(track);
+      listenerCleanup.push(() => observer.disconnect());
+    }
     function destroy() {
       if (destroyed) return;
       destroyed = true;
       for (const cleanup of listenerCleanup) cleanup();
+      for (const cleanup of itemCleanup.splice(0)) cleanup();
       hideTooltip();
       root.replaceChildren();
       if (root[CONTROLLER_KEY] === destroy) delete root[CONTROLLER_KEY];

@@ -131,6 +131,7 @@
 }
 
 .ts-timeline__item {
+  box-sizing: border-box;
   position: absolute;
   height: 24px;
   min-width: 1px;

@@ -1,190 +1,87 @@
-# 📦 Deploy Files для Production
+﻿# Установка на Ubuntu 24.04: Docker Compose и Nginx на хосте
 
-Эта папка содержит все необходимые файлы для развёртывания на production сервер.
+Актуализировано 18.12.2026. Инструкция описывает установку; её выполнение на сервере заказчика ещё не подтверждено. Старый `server-setup.sh` не запускать автоматически: сначала проверить занятые порты, работающие службы, firewall и содержимое скрипта. Он меняет настройки всего сервера.
 
----
+## 1. Подготовка
 
-## 📁 Содержимое
+Потребуются SSH-доступ, согласованный поддомен с A-записью на сервер, доступ администратора к приватной интеграции amoCRM и проверенный коммит/архив приложения. Установка Docker Engine и Compose plugin — по официальной инструкции для Ubuntu: https://docs.docker.com/engine/install/ubuntu/ (проверена 18.12.2026). Использовать официальный apt-репозиторий; конфликтующие пакеты не удалять без проверки существующих сервисов.
 
-### 🔧 Скрипты
+Установить Nginx и Certbot с nginx-плагином из пакетов Ubuntu. Проверить `docker version`, `docker compose version`, `nginx -v`. Открыть 80/443 и сохранить фактически используемый SSH-порт. Не перезагружать сервер до согласования окна обслуживания. Перед изменением SSH проверить новый вход в отдельном окне.
 
-**server-setup.sh**
-- Автоматическая настройка нового сервера Ubuntu 22.04
-- Устанавливает: Docker, Docker Compose, Nginx, Certbot, UFW
-- Настраивает базовую безопасность
-- Использование: `bash server-setup.sh`
+Скопировать проверенную версию репозитория в `/opt/timesheet`. Секреты, локальную базу и тестовые результаты с рабочего компьютера не переносить. Зафиксировать SHA коммита и резервную копию предыдущих конфигураций. Команды ниже выполняются на сервере из `/opt/timesheet`.
 
-### 📝 Шаблоны конфигураций
-
-**.env.production.template**
-- Шаблон файла окружения для production
-- Скопируйте в `.env` и заполните своими значениями
-- Содержит комментарии для каждого параметра
-
-**nginx-template.conf**
-- Шаблон конфигурации Nginx
-- Замените `DOMAIN` на ваш реальный домен
-- Копируйте в `/etc/nginx/sites-available/`
-
----
-
-## 🚀 Быстрый старт
-
-### 1. Подготовьте сервер
+## 2. Конфигурация
 
 ```bash
-# На сервере (Ubuntu 22.04)
-bash server-setup.sh
-```
-
-### 2. Скопируйте код
-
-```bash
-# На вашем компьютере
-cd d:\табель
-tar -czf timesheet-app.tar.gz backend/ widget/ docker-compose.yml .env.example deploy/
-scp timesheet-app.tar.gz root@YOUR_IP:/opt/timesheet/
-
-# На сервере
 cd /opt/timesheet
-tar -xzf timesheet-app.tar.gz
-```
-
-### 3. Настройте окружение
-
-```bash
-# На сервере
-cd /opt/timesheet
+umask 077
 cp deploy/.env.production.template .env
-nano .env  # Заполните параметры
 chmod 600 .env
+nano .env
 ```
 
-### 4. Настройте Nginx
+При обновлении не перезаписывать существующий `.env`. Заполнить все пустые поля шаблона. `DATABASE_URL` использует хост `db`, имя и пароль из `POSTGRES_*`. Два независимых случайных значения для пароля БД и `SECRET_KEY` можно получить через `openssl rand -hex 32`. Не присылать их в чат.
+
+`AMOCRM_REDIRECT_URI` должен точно совпадать с настройкой интеграции; адрес и обслуживающий его маршрут проверить до авторизации. `PUBLIC_BASE_URL` — HTTPS origin приложения. `ALLOWED_ORIGINS` — конкретный origin amoCRM, например `https://company.amocrm.ru`; несколько значений разделяются запятыми. Старый `CORS_ORIGINS` не используется. Параметры с `$` в .env требуют корректного quoting для Compose; не подставлять реальные секреты в командную строку.
 
 ```bash
-cp deploy/nginx-template.conf /etc/nginx/sites-available/timesheet
-nano /etc/nginx/sites-available/timesheet  # Замените DOMAIN
-ln -s /etc/nginx/sites-available/timesheet /etc/nginx/sites-enabled/
+docker compose config --quiet
+docker compose build backend
+docker compose up -d --wait db
+```
+
+Полный вывод `docker compose config` содержит секреты — не сохранять его в отчёт. Порт PostgreSQL не публикуется; backend публикуется только на `127.0.0.1:8000`. Если изменён `BACKEND_PORT`, изменить и адрес upstream в Nginx.
+
+## 3. База и запуск
+
+Для существующей базы сначала остановить backend, сделать резервную копию и проверить её восстановление в отдельную тестовую базу. Обновление схемы выполняется ДО запуска рабочего приложения:
+
+```bash
+docker compose stop backend
+docker compose run --rm --no-deps backend alembic current
+docker compose run --rm --no-deps backend alembic upgrade head
+docker compose up -d --wait backend
+curl --fail http://127.0.0.1:8000/health/ready
+```
+
+Для новой базы резервной копии ещё нет; миграции применяются к пустой базе. При ошибке миграции приложение не запускать. Сверить фактическую вершину миграций с текущим релизом. После изменения `.env` использовать `docker compose up -d --force-recreate backend`: простой restart не перечитывает окружение контейнера.
+
+## 4. Домен и HTTPS
+
+Скопировать `nginx-template.conf` в `/etc/nginx/sites-available/timesheet`, заменить `DOMAIN` согласованным доменом и включить сайт символической ссылкой в `sites-enabled` (существующие сайты не перезаписывать). Шаблон подключается внутри стандартного http-контекста Nginx и маскирует секретный путь webhook в access log. Upstream — `http://127.0.0.1:8000`.
+
+```bash
 nginx -t
 systemctl reload nginx
+certbot --nginx --redirect -d YOUR_DOMAIN
+nginx -t
+curl --fail https://YOUR_DOMAIN/health/ready
+certbot renew --dry-run
 ```
 
-### 5. Получите SSL
+Заменить `YOUR_DOMAIN`. Certbot сам добавляет HTTPS: вручную раскомментировать альтернативный server-блок не требуется. До получения сертификата не авторизовать интеграцию и не передавать рабочие данные через временный HTTP. Проверить перенаправление HTTP на HTTPS, а с другого компьютера — недоступность портов 8000 и 5432. Локальная готовность не доказывает внешнюю доступность или безопасность.
+
+## 5. Резервные копии и откат
+
+Перед каждой миграцией и регулярно по расписанию создавать копию с ограниченным доступом. Пример ручного запуска в bash:
 
 ```bash
-certbot --nginx -d api.your-domain.com
-```
-
-### 6. Запустите приложение
-
-```bash
+set -euo pipefail
 cd /opt/timesheet
-docker-compose up -d
-sleep 15
-docker-compose exec backend alembic upgrade head
+umask 077
+mkdir -p backups
+backup_path="backups/timesheet-$(date -u +%Y%m%dT%H%M%SZ).dump"
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$backup_path"
+test -s "$backup_path"
+docker compose exec -T db pg_restore --list < "$backup_path" > /dev/null
 ```
 
-### 7. Проверьте
+Просмотр оглавления не заменяет восстановление. Для проверки восстановить дамп в отдельно созданную тестовую базу через `pg_restore --exit-on-error`, сверить данные и миграции; рабочую базу не заменять. Хранить защищённую копию вне этого сервера, отдельно сохранить секреты, нужные для расшифровки данных, и конфигурацию. Политику удаления копий согласовать; не удалять единственную исправную копию автоматически.
 
-```bash
-curl https://api.your-domain.com/health
-```
+При откате остановить запись/worker, сохранить состояние после сбоя, выбрать предыдущий коммит и совместимую схему. Если схема несовместима, восстановить проверенный дамп в отдельную базу и переключить приложение после проверки. Не выполнять `docker compose down -v`: эта команда удаляет тома с данными. Потерю записей после момента резервной копии оценить до переключения.
 
----
+## 6. Приёмка
 
-## 📚 Документация
+Собрать и проверить `widget.zip` по `docs/release-checklist.md`; указать в amoCRM HTTPS-адрес API. Проверить три роли, ограничения сотрудников/периодов, смены и разрешение повторного старта, объяснительные, активность, таблицу и Excel. Проверить восстановление после перезапуска. Не считать 50 аккаунтов проверенными без соответствующего нагрузочного сценария.
 
-Подробные инструкции см. в:
-- **../DEPLOYMENT_QUICKSTART.md** - Быстрый старт (10 шагов)
-- **../PRODUCTION_DEPLOYMENT.md** - Полное руководство
-- **../ARCHITECTURE_EXPLANATION_RU.md** - Объяснение архитектуры
-
----
-
-## ⚙️ Параметры конфигурации
-
-### Обязательные параметры .env:
-
-- `POSTGRES_PASSWORD` - Пароль базы данных (сильный!)
-- `DATABASE_URL` - URL подключения к БД
-- `CORS_ORIGINS` - Разрешённые домены (ваш домен + amoCRM)
-- `SECRET_KEY` - Секретный ключ (генерируйте: `openssl rand -hex 32`)
-
-### Nginx конфигурация:
-
-- Замените `DOMAIN` на ваш реальный домен
-- После получения SSL раскомментируйте HTTPS секцию
-
----
-
-## 🔒 Безопасность
-
-После развёртывания:
-1. ✅ Защитите .env файл: `chmod 600 .env`
-2. ✅ Настройте UFW (сделано в server-setup.sh)
-3. ✅ Получите SSL сертификат
-4. ✅ Используйте сильные пароли
-5. ⚠️ Рассмотрите отключение root login по SSH
-
----
-
-## 💾 Backup
-
-Создайте скрипт backup:
-
-```bash
-cat > /opt/timesheet/backup.sh << 'EOF'
-#!/bin/bash
-BACKUP_DIR="/opt/timesheet/backups"
-DATE=$(date +%Y-%m-%d_%H-%M-%S)
-mkdir -p $BACKUP_DIR
-docker-compose exec -T db pg_dump -U postgres timesheet_db | gzip > "$BACKUP_DIR/backup_$DATE.sql.gz"
-find $BACKUP_DIR -name "backup_*.sql.gz" -mtime +7 -delete
-EOF
-
-chmod +x /opt/timesheet/backup.sh
-
-# Добавить в cron (каждый день в 3:00)
-(crontab -l 2>/dev/null; echo "0 3 * * * /opt/timesheet/backup.sh") | crontab -
-```
-
----
-
-## 🆘 Troubleshooting
-
-### Контейнеры не запускаются
-```bash
-docker-compose logs
-docker-compose down
-docker-compose up -d
-```
-
-### SSL не работает
-```bash
-certbot certificates
-certbot --nginx -d api.your-domain.com --force-renewal
-```
-
-### CORS ошибки
-```bash
-# Проверьте .env
-cat .env | grep CORS
-# Должно содержать ваш домен и *.amocrm.ru
-docker-compose restart backend
-```
-
----
-
-## 📞 Поддержка
-
-Вопросы? Читайте:
-- PRODUCTION_DEPLOYMENT.md - полное руководство
-- DEPLOYMENT_QUICKSTART.md - быстрый старт
-- ARCHITECTURE_EXPLANATION_RU.md - как всё устроено
-
----
-
-**Версия:** 1.0.0  
-**Дата:** 31 июля 2026  
-**Проект:** Timesheet IL Widget
+После каждой фазы обновить `Plan.md` и `docs/REVIEW_REMEDIATION_PLAN_RU.md`: файлы, фактические результаты, открытые проверки. Статусы серверной установки, ротации ключей и живых сценариев отмечать выполненными только после выполнения.

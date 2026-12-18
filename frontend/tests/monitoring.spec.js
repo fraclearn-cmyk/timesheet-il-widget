@@ -245,3 +245,38 @@ test('browser polling preserves selected employee drawer, then applies bounded f
   await expect(page.locator('.ts-activity-modal__title')).toHaveText('Анна 2');
   await expect(page.locator('[data-zoom]')).toHaveCount(0);
 });
+
+test('point clusters and boundary markers remain clickable after responsive resize', async ({ page }) => {
+  await loadMonitoring(page);
+  await page.evaluate(() => {
+    const root = document.querySelector('#root');
+    root.style.width = '480px';
+    const times = ['01:00:00', '01:00:01', '07:59:59'];
+    window.timeline = TimesheetTimeline.render(root, {
+      date: '2026-03-29', timeline_started_at: '2026-03-29T00:00:00Z',
+      timeline_ended_at: '2026-03-29T08:00:00Z',
+      intervals: times.map((time, id) => ({ id, started_at: `2026-03-29T${time}Z`,
+        ended_at: `2026-03-29T${time}Z`, duration_source: 'point', duration_seconds: 0,
+        kind: 'confirmed', source: 'crm_event', description: `Event ${id}` })),
+    });
+  });
+  const markers = page.locator('.ts-timeline__item');
+  await expect(markers).toHaveCount(2);
+  await markers.first().click();
+  await expect(page.locator('.ts-timeline__tooltip')).toContainText('Event 0');
+  await expect(page.locator('.ts-timeline__tooltip')).toContainText('Event 1');
+  for (const width of [320, 700, 480]) {
+    await page.locator('#root').evaluate((root, size) => { root.style.width = `${size}px`; }, width);
+    await expect.poll(async () => page.evaluate(() => {
+      const marker = document.querySelector('.ts-timeline__item:last-child');
+      if (!marker || !marker.parentElement) return false;
+      const rect = marker.getBoundingClientRect();
+      const track = marker.parentElement.getBoundingClientRect();
+      return rect.left >= track.left - 0.1 && rect.right <= track.right + 0.1 && rect.width >= 5.9;
+    })).toBe(true);
+    await markers.last().click();
+    await expect(page.locator('.ts-timeline__tooltip')).toContainText('Event 2');
+  }
+  await page.evaluate(() => window.timeline.destroy());
+  await expect(markers).toHaveCount(0);
+});
