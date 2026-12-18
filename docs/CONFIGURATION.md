@@ -36,7 +36,7 @@
 | `INGESTION_WORKER_ENABLED` | `true` | Запускает фоновый ingestion worker вместе с API. |
 | `INGESTION_MAX_CONCURRENT_ACCOUNTS` | `8` | Допустимо `1..8`; для 40 аккаунтов рекомендуемое значение — `8`. |
 | `PUBLIC_BASE_URL` | пусто | HTTPS origin backend без path/query/fragment. Пусто означает polling-only; при значении доступна настройка webhook. |
-| `ALLOWED_ORIGINS` | пустой список | Дополнительные origins через запятую. Доверенные tenant origins amoCRM/Kommo уже допускаются регулярным выражением приложения. |
+| `ALLOWED_ORIGINS` | пустой список | Дополнительные origins в JSON-массиве, например `["https://partner.example.com"]` или `[]`. Доверенные tenant origins amoCRM/Kommo уже допускаются регулярным выражением приложения. |
 | `RATE_LIMIT_CALLS` | `60` | Запросов на один проверенный account/user за период в одном Python worker. |
 | `RATE_LIMIT_PERIOD` | `60` | Длина окна rate limit в секундах. |
 | `RATE_LIMIT_MAX_BUCKETS` | `4096` | Число buckets в памяти процесса, допустимо `40..65536`. |

@@ -28,7 +28,7 @@ def test_all_deployment_entrypoints_disable_uvicorn_access_log():
         assert "--no-access-log" in contents
 
 
-def test_production_template_supports_current_settings_without_legacy_cors():
+def test_production_template_supports_current_settings_without_legacy_cors(monkeypatch):
     from dotenv import dotenv_values
     from app.core.config import Settings
 
@@ -41,11 +41,11 @@ def test_production_template_supports_current_settings_without_legacy_cors():
         "AMOCRM_CLIENT_SECRET",
         "AMOCRM_REDIRECT_URI",
         "PUBLIC_BASE_URL",
-        "ALLOWED_ORIGINS",
     )
     for key in required:
         assert key in values
         assert values[key] == "", f"{key} must require operator configuration"
+    assert values["ALLOWED_ORIGINS"] == "[]"
     assert "CORS_ORIGINS" not in values
     values.update(
         DATABASE_URL="postgresql://test:test@db/test",
@@ -54,19 +54,25 @@ def test_production_template_supports_current_settings_without_legacy_cors():
         AMOCRM_CLIENT_SECRET="synthetic-client-secret",
         AMOCRM_REDIRECT_URI="https://example.invalid/callback",
         PUBLIC_BASE_URL="https://example.invalid",
-        ALLOWED_ORIGINS="https://one.amocrm.ru,https://two.amocrm.ru",
     )
-    settings = Settings(
-        _env_file=None,
-        ENVIRONMENT="production",
-        DEBUG=False,
-        **{key: value for key, value in values.items() if key in Settings.model_fields},
-    )
-    assert settings.ALLOWED_ORIGINS == [
-        "https://one.amocrm.ru",
-        "https://two.amocrm.ru",
-    ]
-    assert settings.PUBLIC_BASE_URL == "https://example.invalid"
+    kwargs = {
+        key: value
+        for key, value in values.items()
+        if key in Settings.model_fields and key != "ALLOWED_ORIGINS"
+    }
+    for serialized, expected in (
+        (values["ALLOWED_ORIGINS"], []),
+        (
+            '["https://one.amocrm.ru","https://two.amocrm.ru"]',
+            ["https://one.amocrm.ru", "https://two.amocrm.ru"],
+        ),
+    ):
+        monkeypatch.setenv("ALLOWED_ORIGINS", serialized)
+        settings = Settings(
+            _env_file=None, ENVIRONMENT="production", DEBUG=False, **kwargs
+        )
+        assert settings.ALLOWED_ORIGINS == expected
+        assert settings.PUBLIC_BASE_URL == "https://example.invalid"
 
 
 def test_nginx_safe_access_log_is_inherited_by_every_server_block():
